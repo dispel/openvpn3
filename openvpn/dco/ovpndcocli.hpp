@@ -76,17 +76,17 @@ class OvpnDcoClient : public Client,
         dc_settings.set_factory(CryptoDCFactory::Ptr(new KoRekey::Factory(
             dc_settings.factory(), this, config->transport.frame)));
 
-        // add peer in ovpn-dco: in client mode we do not specify
-        // any peer VPN IP, because all traffic will go over the
-        // tunnel
-        add_peer(peer_id, IPv4::Addr(), IPv6::Addr());
+        // add peer in ovpn-dco
+        add_peer(peer_id,
+                 state->vpn_ip4_gw.to_ipv4_zero(),
+                 state->vpn_ip6_gw.to_ipv6_zero());
         // signal that we are connected
         tun_parent->tun_connected();
     }
 
     std::string tun_name() const override
     {
-        return OVPN_FAMILY_NAME;
+        return "ovpn-dco";
     }
 
     IP::Addr server_endpoint_addr() const override
@@ -150,7 +150,6 @@ class OvpnDcoClient : public Client,
         OPENVPN_THROW(dcocli_error,
                       "Non-const send expected for data channel only, but "
                       "ovpndcocli is not expected to handle data packets");
-        return true;
     }
 
     void get_remote_sockaddr(struct sockaddr_storage &sa, socklen_t &salen)
@@ -175,8 +174,6 @@ class OvpnDcoClient : public Client,
 
     void del_peer(uint32_t peer_id)
     {
-        OPENVPN_LOG("Deleting DCO peer " << peer_id);
-
         TunBuilderBase *tb = config->builder;
         if (tb)
         {
@@ -193,10 +190,6 @@ class OvpnDcoClient : public Client,
         socklen_t salen;
 
         get_remote_sockaddr(sa, salen);
-
-        OPENVPN_LOG("Adding DCO peer " << peer_id << " remote "
-                                       << transport->server_endpoint_addr() << ":"
-                                       << transport->server_endpoint_port());
 
         TunBuilderBase *tb = config->builder;
         if (tb)
@@ -222,8 +215,6 @@ class OvpnDcoClient : public Client,
     {
         const SessionStats::DCOTransportSource::Data old_stats = last_stats;
 
-        OPENVPN_LOG("Updating stats for DCO peer " << peer_id);
-
         if (peer_id == OVPN_PEER_ID_UNDEF)
             return;
 
@@ -231,7 +222,6 @@ class OvpnDcoClient : public Client,
         if (tb)
         {
             tb->tun_builder_dco_get_peer(peer_id, sync);
-            queue_read_pipe(nullptr);
         }
         else
         {
@@ -306,31 +296,29 @@ class OvpnDcoClient : public Client,
         switch (rktype)
         {
         case CryptoDCInstance::ACTIVATE_PRIMARY:
-            OPENVPN_LOG("Installing PRIMARY key for peer " << peer_id);
             genl->new_key(OVPN_KEY_SLOT_PRIMARY, kc);
 
             handle_keepalive();
             break;
 
         case CryptoDCInstance::NEW_SECONDARY:
-            OPENVPN_LOG("Installing SECONDARY key for peer " << peer_id);
+
             genl->new_key(OVPN_KEY_SLOT_SECONDARY, kc);
             break;
 
         case CryptoDCInstance::PRIMARY_SECONDARY_SWAP:
-            OPENVPN_LOG("Swapping keys for peer " << peer_id);
+
             genl->swap_keys(peer_id);
             break;
 
         case CryptoDCInstance::DEACTIVATE_SECONDARY:
-            OPENVPN_LOG("Deleting SECONDARY key for peer " << peer_id);
+
             genl->del_key(peer_id, OVPN_KEY_SLOT_SECONDARY);
             break;
 
         case CryptoDCInstance::DEACTIVATE_ALL:
-            OPENVPN_LOG("Deleting all keys for peer " << peer_id);
-            genl->del_key(peer_id, OVPN_KEY_SLOT_PRIMARY);
-            genl->del_key(peer_id, OVPN_KEY_SLOT_SECONDARY);
+            // TODO: deactivate all keys
+            OPENVPN_LOG("ovpndcocli: deactivate all keys");
             break;
 
         default:
@@ -393,7 +381,7 @@ class OvpnDcoClient : public Client,
 
         switch (cmd)
         {
-        case OVPN_CMD_PEER_DEL_NTF:
+        case OVPN_CMD_DEL_PEER:
             {
                 uint32_t peer_id;
                 buf.read(&peer_id, sizeof(peer_id));
@@ -402,6 +390,12 @@ class OvpnDcoClient : public Client,
 
                 std::ostringstream os;
                 Error::Type err;
+
+                if (peer_id != this->peer_id)
+                {
+                    OPENVPN_LOG("received DEL_PEER for " << peer_id << " while expecting " << this->peer_id);
+                    break;
+                }
 
                 switch (reason)
                 {
@@ -421,10 +415,8 @@ class OvpnDcoClient : public Client,
                     break;
 
                 case OVPN_DEL_PEER_REASON_USERSPACE:
-                    // volountary delete - do not stop client
                     OPENVPN_LOG("peer deleted, id=" << peer_id
                                                     << ", requested by userspace");
-                    peer_id = OVPN_PEER_ID_UNDEF;
                     return true;
 
                 default:
@@ -433,12 +425,15 @@ class OvpnDcoClient : public Client,
                     break;
                 }
 
+                // peer is gone - avoid any other netlink call for it
+                this->peer_id = OVPN_PEER_ID_UNDEF;
+
                 stop_();
                 transport_parent->transport_error(err, os.str());
                 break;
             }
 
-        case OVPN_CMD_PEER_GET:
+        case OVPN_CMD_GET_PEER:
             {
                 struct OvpnDcoPeer peer;
                 buf.read(&peer, sizeof(peer));
@@ -544,15 +539,51 @@ class OvpnDcoClient : public Client,
             }
 
             pipe.reset(new openvpn_io::posix::stream_descriptor(io_context, fd));
+            queue_read_pipe(nullptr);
             return;
         }
 
-        std::ostringstream os;
-        int res = TunNetlink::iface_new(os, config->dev_name, OVPN_FAMILY_NAME);
-        if (res != 0)
+        int res = -ENOENT;
+        const int max_units = 256;
+        // attempt creating the device using the provided name, in case
+        // of error append a counter starting at 1 and try again until 256.
+        for (int unit = 0; unit < max_units; ++unit)
+        {
+            std::string n = config->dev_name;
+            if (unit)
+                n += openvpn::to_string(unit);
+            if (n.length() >= IFNAMSIZ)
+            {
+                stop_();
+                transport_parent->transport_error(Error::TUN_IFACE_CREATE,
+                                                  "DCO: ifname name too long: " + n);
+                return;
+            }
+
+
+            OPENVPN_LOG("DCO: attempting to open iface " + n);
+
+            std::ostringstream os;
+            res = TunNetlink::iface_new(os, n, "ovpn-dco");
+            if (res)
+            {
+                OPENVPN_LOG("DCO: couldn't open iface " + n + ": " << os.str());
+                continue;
+            }
+
+            // iface creation was successful
+            config->dev_name = n;
+            break;
+        }
+
+        // no successful creation. bail out
+        if (res)
         {
             stop_();
-            transport_parent->transport_error(Error::TUN_IFACE_CREATE, os.str());
+            transport_parent->transport_error(Error::TUN_IFACE_CREATE,
+                                              "DCO: failed to open iface " + config->dev_name
+                                                  + " after trying " + openvpn::to_string(max_units)
+                                                  + " units");
             return;
         }
 
@@ -572,6 +603,15 @@ class OvpnDcoClient : public Client,
         if (config->builder)
         {
             builder = config->builder;
+
+            // Reset any addresses/routes captured during a previous tun
+            // setup so that a reconfiguration -- e.g. triggered by a
+            // PUSH_UPDATE -- starts from a clean snapshot instead of
+            // accumulating duplicate entries (which break the re-establish
+            // and leave the interface unconfigured). For an active DCO
+            // session the builder keeps the ovpn-dco device, peer and keys
+            // intact across this reset.
+            builder->tun_builder_new();
         }
         else
         {
@@ -644,8 +684,6 @@ class OvpnDcoClient : public Client,
             }
             else
             {
-                OPENVPN_LOG("Setting DCO peer " << peer_id << " interval: " << keepalive_interval << " timeout: " << keepalive_timeout);
-
                 // enable keepalive in kernel
                 genl->set_peer(peer_id, keepalive_interval, keepalive_timeout);
             }

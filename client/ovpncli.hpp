@@ -24,7 +24,6 @@
 #include <openvpn/tun/extern/fw.hpp>
 #include <openvpn/pki/epkibase.hpp>
 #include <openvpn/transport/client/extern/fw.hpp>
-#include <openvpn/error/error.hpp>
 
 namespace openvpn {
 class OptionList;
@@ -149,7 +148,9 @@ struct DynamicChallenge
 // passed as a dictionary
 struct KeyValue
 {
-    KeyValue() = default;
+    KeyValue()
+    {
+    }
 
     KeyValue(std::string key_arg, std::string value_arg)
         : key(std::move(key_arg)),
@@ -435,8 +436,9 @@ struct Status
 // (client reads)
 struct LogInfo
 {
-    LogInfo() = default;
-
+    LogInfo()
+    {
+    }
     LogInfo(std::string str)
         : text(std::move(str))
     {
@@ -761,7 +763,7 @@ class OpenVPNClient : public TunBuilderBase,             // expose tun builder v
     void do_connect_async();
     static Status status_from_exception(const std::exception &);
     void parse_extras(const Config &, EvalConfig &);
-    void external_pki_error(const ExternalPKIRequestBase &, const Error::Type);
+    void external_pki_error(const ExternalPKIRequestBase &, const size_t);
     void process_epki_cert_chain(const ExternalPKICertRequest &);
 
     friend class MyClientEvents;

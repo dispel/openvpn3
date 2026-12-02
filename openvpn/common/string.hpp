@@ -15,14 +15,10 @@
 #define OPENVPN_COMMON_STRING_H
 
 #include <string>
-#include <string_view>
 #include <vector>
 #include <cstring>
 #include <locale>
 #include <algorithm>
-#include <optional>
-
-#include <fmt/core.h>
 
 #include <openvpn/common/platform.hpp>
 #include <openvpn/common/size.hpp>
@@ -79,21 +75,72 @@ inline bool is_true(const std::string &str)
     return str == "1" || !strcasecmp(str.c_str(), "true");
 }
 
+template <typename STRING>
+inline bool starts_with(const STRING &str, const std::string &prefix)
+{
+    const size_t len = str.length();
+    const size_t plen = prefix.length();
+    if (plen <= len)
+        return std::memcmp(str.c_str(), prefix.c_str(), plen) == 0;
+    else
+        return false;
+}
+
+template <typename STRING>
+inline bool starts_with(const STRING &str, const char *prefix)
+{
+    const size_t len = str.length();
+    const size_t plen = std::strlen(prefix);
+    if (plen <= len)
+        return std::memcmp(str.c_str(), prefix, plen) == 0;
+    else
+        return false;
+}
+
 // Return true if str == prefix or if str starts with prefix + delim
 template <typename STRING>
 inline bool starts_with_delim(const STRING &str, const std::string &prefix, const char delim)
 {
     if (prefix.length() < str.length())
-        return str[prefix.length()] == delim && str.starts_with(prefix);
+        return str[prefix.length()] == delim && string::starts_with(str, prefix);
     else
         return prefix == str;
+}
+
+template <typename STRING>
+inline bool ends_with(const STRING &str, const std::string &suffix)
+{
+    const size_t len = str.length();
+    const size_t slen = suffix.length();
+    if (slen <= len)
+        return std::memcmp(str.c_str() + (len - slen), suffix.c_str(), slen) == 0;
+    else
+        return false;
+}
+
+template <typename STRING>
+inline bool ends_with(const STRING &str, const char *suffix)
+{
+    const size_t len = str.length();
+    const size_t slen = std::strlen(suffix);
+    if (slen <= len)
+        return std::memcmp(str.c_str() + (len - slen), suffix, slen) == 0;
+    else
+        return false;
+}
+
+// return true if string ends with char c
+template <typename STRING>
+inline bool ends_with(const STRING &str, const char c)
+{
+    return str.length() && str.back() == c;
 }
 
 // return true if string ends with a newline
 template <typename STRING>
 inline bool ends_with_newline(const STRING &str)
 {
-    return str.ends_with('\n');
+    return ends_with(str, '\n');
 }
 
 // return true if string ends with a CR or LF
@@ -127,7 +174,7 @@ inline std::string add_leading(const std::string &str, const size_t min_len, con
 // make sure that string ends with char c, if not append it
 inline std::string add_trailing_copy(const std::string &str, const char c)
 {
-    if (str.ends_with(c))
+    if (ends_with(str, c))
         return str;
     else
         return str + c;
@@ -136,18 +183,18 @@ inline std::string add_trailing_copy(const std::string &str, const char c)
 // make sure that string ends with char c, if not append it
 inline void add_trailing(std::string &str, const char c)
 {
-    if (!str.ends_with(c))
+    if (!ends_with(str, c))
         str += c;
 }
 
 // make sure that string ends with CRLF, if not append it
 inline void add_trailing_crlf(std::string &str)
 {
-    if (str.ends_with("\r\n"))
+    if (ends_with(str, "\r\n"))
         ;
-    else if (str.ends_with('\r'))
+    else if (ends_with(str, '\r'))
         str += '\n';
-    else if (str.ends_with('\n'))
+    else if (ends_with(str, '\n'))
     {
         str.pop_back();
         str += "\r\n";
@@ -166,7 +213,7 @@ inline std::string add_trailing_crlf_copy(std::string str)
 // make sure that string ends with char c, if not append it (unless the string is empty)
 inline std::string add_trailing_unless_empty_copy(const std::string &str, const char c)
 {
-    if (str.empty() || str.ends_with(c))
+    if (str.empty() || ends_with(str, c))
         return str;
     else
         return str + c;
@@ -631,56 +678,6 @@ inline std::string remove_char(const std::string &str, const char remove)
             ret.push_back(c);
     }
     return ret;
-}
-
-/**
-    @brief Convert variadic arguments to a string.
-    @details This function takes a delimiter and a variadic number of arguments,
-    and concatenates them into a single string, separated by the specified delimiter.
-    The function uses a fold expression to handle the variadic arguments and
-    formats each argument using format. The resulting string is returned.
-    @note The function is designed to work with any type that can be formatted
-    @tparam ArgsT variadic template parameter pack for the arguments to be formatted.
-    @param delim The delimiter to be used for separating the arguments in the resulting string.
-    @param args The variadic arguments to be concatenated into a string.
-    @return std::string The concatenated string with the specified delimiter separating
-    the arguments.
-    @throws format_error if formatting fails.
-    @throws exceptions from std::string operations
-*/
-template <typename... ArgsT>
-inline auto args_to_string(std::string_view delim, ArgsT &&...args) -> std::string
-{
-    std::string result;
-    ((result += std::string(result.empty() ? "" : delim) + fmt::format("{}", args)), ...);
-    return result;
-}
-
-/**
-    @brief Format a string with error handling.
-    @details This function attempts to format a string using the provided format
-    and arguments. If an exception occurs during formatting, it catches the exception
-    and returns std::nullopt to indicate that the formatting failed.
-    @tparam ArgsT variadic template parameter pack for the arguments to be formatted.
-    @param format The format string to be used for formatting.
-    @param args The arguments to be formatted into the string.
-    @return std::optional<std::string> The formatted string or nullopt on format error
-    @note This function uses vformat and make_format_args for formatting.
-    @note The function is designed to handle exceptions that may occur during formatting,
-    including std::exception and other unknown exceptions. If an exception occurs,
-    it returns a nullopt to indicate that the formatting failed.
-*/
-template <typename... ArgsT>
-inline auto format_safe(std::string format, ArgsT &&...args) noexcept -> std::optional<std::string>
-{
-    try
-    {
-        return fmt::vformat(format, fmt::make_format_args(args...));
-    }
-    catch (...)
-    {
-        return std::nullopt;
-    }
 }
 
 } // namespace openvpn::string

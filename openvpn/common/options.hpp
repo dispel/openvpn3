@@ -184,6 +184,11 @@ class Option
         }
     }
 
+    bool parameter_exists(const std::string &parameter) const
+    {
+        return std::count(data.begin(), data.end(), parameter);
+    }
+
     const std::string &get(const size_t index, const size_t max_len) const
     {
         min_args(index + 1);
@@ -696,7 +701,7 @@ class OptionList : public std::vector<Option>, public RCCopyable<thread_unsafe_r
             Option opt;
             const std::string unesc_value = unescape(value, newline_present);
 
-            if (key.starts_with(meta_prefix))
+            if (string::starts_with(key, meta_prefix))
             {
                 opt.push_back(std::string(key, meta_prefix.length()));
                 opt.set_meta();
@@ -914,7 +919,7 @@ class OptionList : public std::vector<Option>, public RCCopyable<thread_unsafe_r
         for (auto &arg : argv)
         {
             std::string a = arg;
-            if (a.starts_with("--"))
+            if (string::starts_with(a, "--"))
             {
                 if (!opt.empty())
                 {
@@ -1062,7 +1067,7 @@ class OptionList : public std::vector<Option>, public RCCopyable<thread_unsafe_r
             if (in.line_overflow())
                 line_too_long(line_num);
             std::string &line = in.line_ref();
-            if (line.starts_with("# "))
+            if (string::starts_with(line, "# "))
             {
                 line = std::string(line, 2);
                 if (in_multiline)
@@ -1086,7 +1091,7 @@ class OptionList : public std::vector<Option>, public RCCopyable<thread_unsafe_r
                         mref += '\n';
                     }
                 }
-                else if (line.starts_with(prefix))
+                else if (string::starts_with(line, prefix))
                 {
                     Option opt = Split::by_char<Option, NullLex, Limits>(std::string(line, prefix.length()), '=', 0, 1, lim);
                     if (opt.size())
@@ -1173,7 +1178,7 @@ class OptionList : public std::vector<Option>, public RCCopyable<thread_unsafe_r
         for (std::vector<Option>::const_iterator i = other.begin(); i != other.end(); ++i)
         {
             const Option &opt = *i;
-            if (!opt.empty() && !map().contains(opt.ref(0)))
+            if (!opt.empty() && map().find(opt.ref(0)) == map().end())
             {
                 push_back(opt);
                 opt.touch();
@@ -1651,7 +1656,7 @@ class OptionList : public std::vector<Option>, public RCCopyable<thread_unsafe_r
     // return true if string is a meta tag, e.g. WEB_CA_BUNDLE_START
     static bool is_open_meta_tag(const std::string &str)
     {
-        return str.ends_with("_START");
+        return string::ends_with(str, "_START");
     }
 
     // return true if string is a tag, e.g. WEB_CA_BUNDLE_STOP

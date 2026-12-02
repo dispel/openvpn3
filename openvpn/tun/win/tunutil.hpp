@@ -552,7 +552,7 @@ inline HANDLE tap_open(const Type tun_type,
 
                 if (tun_type == OvpnDco)
                 {
-                    if (!inst_id_interface.device_interface.ends_with(OVPNDCO_DEV_INTERFACE_REF_STRING))
+                    if (!string::ends_with(inst_id_interface.device_interface, OVPNDCO_DEV_INTERFACE_REF_STRING))
                         continue;
                 }
                 path = inst_id_interface.device_interface;
@@ -1184,7 +1184,7 @@ class BestGateway
 
     static ULONG get_iface_metric(std::map<NET_IFINDEX, ULONG> &metric_per_iface, NET_IFINDEX iface, ADDRESS_FAMILY af)
     {
-        if (!metric_per_iface.contains(iface))
+        if (metric_per_iface.find(iface) == metric_per_iface.end())
         {
             MIB_IPINTERFACE_ROW ir{};
             ir.InterfaceIndex = iface;

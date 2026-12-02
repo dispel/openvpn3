@@ -4,20 +4,9 @@
 //               packet encryption, packet authentication, and
 //               packet compression.
 //
-//    Copyright (C) 2017-2018 OpenVPN Technologies, Inc.
+//    Copyright (C) 2017- OpenVPN Technologies, Inc.
 //
-//    This program is free software: you can redistribute it and/or modify
-//    it under the terms of the GNU General Public License Version 3
-//    as published by the Free Software Foundation.
-//
-//    This program is distributed in the hope that it will be useful,
-//    but WITHOUT ANY WARRANTY; without even the implied warranty of
-//    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-//    GNU General Public License for more details.
-//
-//    You should have received a copy of the GNU General Public License
-//    along with this program in the COPYING file.
-//    If not, see <http://www.gnu.org/licenses/>.
+//    SPDX-License-Identifier: MPL-2.0 OR AGPL-3.0-only WITH openvpn3-openssl-exception
 
 // Classes for handling OpenVPN tls-crypt-v2 internals
 
@@ -70,7 +59,7 @@ class TLSCryptV2ServerKey
 
     std::string render() const
     {
-        BufferAllocated data(32 + 2 * key.size());
+        BufferAllocated data(32 + 2 * key.size(), 0);
 
         if (!SSLLib::PEMAPI::pem_encode(data, key.c_data(), key.size(), tls_crypt_v2_server_key_name))
             throw tls_crypt_v2_server_key_encode_error();
@@ -130,7 +119,7 @@ class TLSCryptV2ClientKey
 
     std::string render() const
     {
-        BufferAllocated data(32 + 2 * (key.size() + wkc.size()));
+        BufferAllocated data(32 + 2 * (key.size() + wkc.size()), 0);
         BufferAllocated in(key, BufAllocFlags::GROW);
         in.append(wkc);
 
