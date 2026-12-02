@@ -178,31 +178,6 @@ const mbedtls_x509_crt_profile crt_profile_preferred = // CONST GLOBAL
 } // namespace
 } // namespace mbedtls_ctx_private
 
-// Handle different APIs regarding curves
-#if MBEDTLS_VERSION_NUMBER >= 0x03000000
-using mbedtls_compat_group_id = uint16_t;
-#else
-using mbedtls_compat_group_id = mbedtls_ecp_group_id;
-#endif
-
-static inline mbedtls_compat_group_id
-mbedtls_compat_get_group_id(const mbedtls_ecp_curve_info *curve_info)
-{
-#if MBEDTLS_VERSION_NUMBER >= 0x03000000
-    return curve_info->tls_id;
-#else
-    return curve_info->grp_id;
-#endif
-}
-
-#if MBEDTLS_VERSION_NUMBER < 0x03000000
-static inline void
-mbedtls_ssl_conf_groups(mbedtls_ssl_config *conf, mbedtls_compat_group_id *groups)
-{
-    mbedtls_ssl_conf_curves(conf, groups);
-}
-#endif
-
 // Represents an SSL configuration that can be used
 // to instantiate actual SSL sessions.
 class MbedTLSContext : public SSLFactoryAPI
@@ -412,8 +387,20 @@ class MbedTLSContext : public SSLFactoryAPI
             flags = flags_arg;
         }
 
+        /**
+         * @brief Sets the ns-cert-type check. With mbed TLS 3 it refuses any
+         *        check, as OpenVPN 2.x does: that version has no public accessor
+         *        for the Netscape certificate type.
+         *
+         * @throws option_error with mbed TLS 3 unless @p ns_cert_type_arg is
+         *         NSCert::NONE
+         */
         void set_ns_cert_type(const NSCert::Type ns_cert_type_arg) override
         {
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
+            if (ns_cert_type_arg != NSCert::NONE)
+                throw option_error(ERR_INVALID_OPTION_CRYPTO, "ns-cert-type is not supported with mbed TLS 3, use remote-cert-tls");
+#endif
             ns_cert_type = ns_cert_type_arg;
         }
 
@@ -578,12 +565,10 @@ class MbedTLSContext : public SSLFactoryAPI
                 relay_prefix = "relay-";
 
             // parse ns-cert-type
-            ns_cert_type = NSCert::ns_cert_type(opt, relay_prefix);
+            set_ns_cert_type(NSCert::ns_cert_type(opt, relay_prefix));
 
             // parse remote-cert-x options
-            KUParse::remote_cert_tls(opt, relay_prefix, ku, eku);
-            KUParse::remote_cert_ku(opt, relay_prefix, ku);
-            KUParse::remote_cert_eku(opt, relay_prefix, eku);
+            KUParse::remote_cert(opt, relay_prefix, ku, eku);
 
             // parse tls-remote
             tls_remote = opt.get_optional(relay_prefix + "tls-remote", 1, 256);
@@ -965,11 +950,14 @@ class MbedTLSContext : public SSLFactoryAPI
                     throw MbedTLSException("CA chain not defined");
 
                 // Set hostname for SNI or if a CA chain is configured
-                // Otherwise set the hostname explicitly to null to avoid
-                // MBEDTLS_ERR_SSL_CERTIFICATE_VERIFICATION_WITHOUT_HOSTNAME
-                bool use_hostname = hostname && ((c.flags & SSLConst::ENABLE_CLIENT_SNI) || c.ca_chain);
-                if (mbedtls_ssl_set_hostname(ssl, use_hostname ? hostname : nullptr))
-                    throw MbedTLSException("mbedtls_ssl_set_hostname failed");
+                // In pre-mbedtls-2.x the hostname for the CA chain was set in ssl_set_ca_chain().
+                // From mbedtls-2.x, the hostname must be set via mbedtls_ssl_set_hostname()
+                // https://tls.mbed.org/kb/how-to/upgrade-2.0
+                if (hostname && ((c.flags & SSLConst::ENABLE_CLIENT_SNI) || c.ca_chain))
+                {
+                    if (mbedtls_ssl_set_hostname(ssl, hostname))
+                        throw MbedTLSException("mbedtls_ssl_set_hostname failed");
+                }
 
                 // client cert+key
                 if (c.local_cert_enabled)
@@ -1030,10 +1018,10 @@ class MbedTLSContext : public SSLFactoryAPI
                 if (c.ssl_debug_level)
                     mbedtls_ssl_conf_dbg(sslconf, dbg_callback, ctx);
 
-                /* OpenVPN 2.x disables cbc_record_splitting by default, therefore
-                 * we have to do the same here to keep compatibility.
-                 * If not disabled, this setting will trigger bad behaviours on
-                 * TLS1.0 and possibly on other setups */
+                    /* OpenVPN 2.x disables cbc_record_splitting by default, therefore
+                     * we have to do the same here to keep compatibility.
+                     * If not disabled, this setting will trigger bad behaviours on
+                     * TLS1.0 and possibly on other setups */
 #if defined(MBEDTLS_SSL_CBC_RECORD_SPLITTING)
                 mbedtls_ssl_conf_cbc_record_splitting(sslconf,
                                                       MBEDTLS_SSL_CBC_RECORD_SPLITTING_DISABLED);
@@ -1050,10 +1038,10 @@ class MbedTLSContext : public SSLFactoryAPI
             }
         }
 
-        mbedtls_ssl_config *sslconf;                       // SSL configuration parameters for SSL connection object
-        std::unique_ptr<int[]> allowed_ciphers;            //! Hold the array that is used for setting the allowed ciphers
-                                                           // must have the same lifetime as sslconf
-        std::unique_ptr<mbedtls_compat_group_id[]> groups; //! Hold the array that is used for setting the curves
+        mbedtls_ssl_config *sslconf;                    // SSL configuration parameters for SSL connection object
+        std::unique_ptr<int[]> allowed_ciphers;         //! Hold the array that is used for setting the allowed ciphers
+                                                        // must have the same lifetime as sslconf
+        std::unique_ptr<mbedtls_ecp_group_id[]> groups; //! Hold the array that is used for setting the curves
 
 
         MbedTLSContext *parent;
@@ -1105,7 +1093,7 @@ class MbedTLSContext : public SSLFactoryAPI
             auto num_groups = std::count(tls_groups.begin(), tls_groups.end(), ':') + 1;
 
             /* add extra space for sentinel at the end */
-            groups.reset(new mbedtls_compat_group_id[num_groups + 1]);
+            groups.reset(new mbedtls_ecp_group_id[num_groups + 1]);
 
             std::stringstream groups_ss(tls_groups);
             std::string group;
@@ -1117,7 +1105,7 @@ class MbedTLSContext : public SSLFactoryAPI
 
                 if (ci)
                 {
-                    groups[i] = mbedtls_compat_get_group_id(ci);
+                    groups[i] = ci->grp_id;
                     i++;
                 }
                 else
@@ -1127,8 +1115,8 @@ class MbedTLSContext : public SSLFactoryAPI
                 }
             }
 
-            groups[i] = mbedtls_compat_group_id(0);
-            mbedtls_ssl_conf_groups(sslconf, groups.get());
+            groups[i] = MBEDTLS_ECP_DP_NONE;
+            mbedtls_ssl_conf_curves(sslconf, groups.get());
         }
 
         // cleartext read callback
@@ -1260,6 +1248,24 @@ class MbedTLSContext : public SSLFactoryAPI
 
         authcert.defined_ = true;
     }
+
+    /**
+     * @brief verify_x509_cert_ku() on a PEM certificate.
+     */
+    static bool check_x509_cert_ku(const std::vector<unsigned int> &ku, const std::string &cert_txt)
+    {
+        const MbedTLSPKI::X509Cert cert(cert_txt, "MbedTLSContext::check_x509_cert_ku", true);
+        return verify_x509_cert_ku(ku, cert.get());
+    }
+
+    /**
+     * @brief verify_x509_cert_eku() on a PEM certificate.
+     */
+    static bool check_x509_cert_eku(const std::string &eku, const std::string &cert_txt)
+    {
+        const MbedTLSPKI::X509Cert cert(cert_txt, "MbedTLSContext::check_x509_cert_eku", true);
+        return verify_x509_cert_eku(eku, cert.get());
+    }
 #endif
 
   protected:
@@ -1306,15 +1312,25 @@ class MbedTLSContext : public SSLFactoryAPI
         return config->ku.size() > 0;
     }
 
-    bool verify_x509_cert_ku(const mbedtls_x509_crt *cert)
+    /**
+     * @brief Checks a peer certificate's key usage for remote-cert-ku.
+     *
+     * @return true if @p cert has a key usage extension and @p ku is
+     *         KUParse::KU_REQUIRED or holds a value whose bits it all has
+     */
+    static bool verify_x509_cert_ku(const std::vector<unsigned int> &ku, const mbedtls_x509_crt *cert)
     {
-        if (mbedtls_x509_crt_has_ext_type(cert, MBEDTLS_OID_X509_EXT_EXTENDED_KEY_USAGE))
+        if (!mbedtls_x509_crt_has_ext_type(cert, MBEDTLS_X509_EXT_KEY_USAGE))
+            return false;
+
+        if (!ku.empty() && ku.front() == KUParse::KU_REQUIRED)
+            return true;
+
+        for (const unsigned int v : ku)
         {
-            for (std::vector<unsigned int>::const_iterator i = config->ku.begin(); i != config->ku.end(); ++i)
-            {
-                if (mbedtls_x509_crt_check_key_usage(cert, *i))
-                    return true;
-            }
+            // 0 means every bit of v is set in the certificate
+            if (v != 0 && mbedtls_x509_crt_check_key_usage(cert, v) == 0)
+                return true;
         }
         return false;
     }
@@ -1326,20 +1342,26 @@ class MbedTLSContext : public SSLFactoryAPI
         return !config->eku.empty();
     }
 
-    bool verify_x509_cert_eku(mbedtls_x509_crt *cert)
+    /**
+     * @brief Checks a peer certificate's extended key usage for remote-cert-eku.
+     *
+     * @param eku   the required usage, as its long name or dotted OID
+     * @param cert  the peer certificate
+     */
+    static bool verify_x509_cert_eku(const std::string &eku, const mbedtls_x509_crt *cert)
     {
-        if (mbedtls_x509_crt_has_ext_type(cert, MBEDTLS_OID_X509_EXT_EXTENDED_KEY_USAGE))
+        if (mbedtls_x509_crt_has_ext_type(cert, MBEDTLS_X509_EXT_EXTENDED_KEY_USAGE))
         {
-            mbedtls_x509_sequence *oid_seq = &cert->ext_key_usage;
+            const mbedtls_x509_sequence *oid_seq = &cert->ext_key_usage;
             while (oid_seq != nullptr)
             {
-                mbedtls_x509_buf *oid = &oid_seq->buf;
+                const mbedtls_x509_buf *oid = &oid_seq->buf;
 
                 // first compare against description
                 {
                     const char *oid_str;
                     const int status = mbedtls_oid_get_extended_key_usage(oid, &oid_str);
-                    if (status >= 0 && config->eku == oid_str)
+                    if (status >= 0 && eku == oid_str)
                         return true;
                 }
 
@@ -1347,7 +1369,7 @@ class MbedTLSContext : public SSLFactoryAPI
                 {
                     char oid_num_str[256];
                     const int status = mbedtls_oid_get_numeric_string(oid_num_str, sizeof(oid_num_str), oid);
-                    if (status >= 0 && config->eku == oid_num_str)
+                    if (status >= 0 && eku == oid_num_str)
                         return true;
                 }
                 oid_seq = oid_seq->next;
@@ -1381,10 +1403,10 @@ class MbedTLSContext : public SSLFactoryAPI
         if (self->config->flags & SSLConst::LOG_VERIFY_STATUS)
             OVPN_LOG_INFO(status_string(cert, depth, flags));
 
-        // notify if connection is happening with an insecurely signed cert.
+            // notify if connection is happening with an insecurely signed cert.
 
-        // mbed TLS 3.0 does not allow the weaker signatures by default and also does not give a
-        // proper accessor to these fields anymore
+            // mbed TLS 3.0 does not allow the weaker signatures by default and also does not give a
+            // proper accessor to these fields anymore
 #if MBEDTLS_VERSION_NUMBER < 0x03000000
         if (cert->sig_md == MBEDTLS_MD_MD5)
         {
@@ -1408,14 +1430,14 @@ class MbedTLSContext : public SSLFactoryAPI
             }
 
             // verify X509 key usage
-            if (self->x509_cert_ku_defined() && !self->verify_x509_cert_ku(cert))
+            if (self->x509_cert_ku_defined() && !verify_x509_cert_ku(self->config->ku, cert))
             {
                 OVPN_LOG_INFO("VERIFY FAIL -- bad X509 key usage in leaf certificate");
                 fail = true;
             }
 
             // verify X509 extended key usage
-            if (self->x509_cert_eku_defined() && !self->verify_x509_cert_eku(cert))
+            if (self->x509_cert_eku_defined() && !verify_x509_cert_eku(self->config->eku, cert))
             {
                 OVPN_LOG_INFO("VERIFY FAIL -- bad X509 extended key usage in leaf certificate");
                 fail = true;
@@ -1494,14 +1516,14 @@ class MbedTLSContext : public SSLFactoryAPI
             }
 
             // verify X509 key usage
-            if (self->x509_cert_ku_defined() && !self->verify_x509_cert_ku(cert))
+            if (self->x509_cert_ku_defined() && !verify_x509_cert_ku(self->config->ku, cert))
             {
                 OVPN_LOG_INFO("VERIFY FAIL -- bad X509 key usage in leaf certificate");
                 fail = true;
             }
 
             // verify X509 extended key usage
-            if (self->x509_cert_eku_defined() && !self->verify_x509_cert_eku(cert))
+            if (self->x509_cert_eku_defined() && !verify_x509_cert_eku(self->config->eku, cert))
             {
                 OVPN_LOG_INFO("VERIFY FAIL -- bad X509 extended key usage in leaf certificate");
                 fail = true;
@@ -1615,7 +1637,7 @@ class MbedTLSContext : public SSLFactoryAPI
                 }
 
                 /* concatenate digest prefix with hash */
-                BufferAllocated from_buf(digest_prefix_len + hashlen);
+                BufferAllocated from_buf(digest_prefix_len + hashlen, 0);
                 if (digest_prefix_len)
                     from_buf.write(digest_prefix, digest_prefix_len);
                 from_buf.write(hash, hashlen);

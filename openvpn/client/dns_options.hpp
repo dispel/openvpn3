@@ -152,8 +152,6 @@ struct DnsAddress
     }
 #endif
 
-    bool operator==(const DnsAddress &) const = default;
-
     std::string address;
     unsigned int port = 0;
 };
@@ -204,8 +202,6 @@ struct DnsDomain
 #endif
 
     std::string domain;
-
-    bool operator==(const DnsDomain &) const = default;
 };
 
 /**
@@ -505,8 +501,6 @@ struct DnsServer
     }
 #endif
 
-    bool operator==(const DnsServer &at) const = default;
-
     //! Parsed from --dns server n address ADDRESS[:PORT] [...] or --dhcp-option DNS/DNS6
     std::vector<DnsAddress> addresses;
 
@@ -623,8 +617,6 @@ struct DnsOptions
         json::to_bool(root, from_dhcp_options, "from_dhcp_options", title);
     }
 #endif
-
-    bool operator==(const DnsOptions &at) const = default;
 
     bool from_dhcp_options = false;        ///< Set to true if the DNS options comes from --dhcp-option options
     std::vector<DnsDomain> search_domains; ///< List of global DNS search domains to use

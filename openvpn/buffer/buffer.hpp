@@ -54,7 +54,6 @@
 #include <openvpn/common/rc.hpp>
 #include <openvpn/buffer/bufclamp.hpp>
 #include <openvpn/common/make_rc.hpp>
-#include <openvpn/common/intrinsic_type.hpp>
 
 #ifdef OPENVPN_BUFFER_ABORT
 #define OPENVPN_BUFFER_THROW(exc) \
@@ -201,12 +200,6 @@ class BufferAllocatedType;
 
 template <typename T>
 class BufferType;
-
-// Allocation and security for the buffer
-struct BufferFlags : IntrinsicType<BufferFlags, unsigned int>
-{
-    using IntrinsicType<BufferFlags, unsigned int>::IntrinsicType;
-};
 
 //  ===============================================================================================
 //  class ConstBufferType
@@ -704,7 +697,7 @@ class ConstBufferType
      * @param min_capacity The minimum capacity of the buffer.
      * @param flags Flags to control the behavior of the reset operation.
      */
-    void reset(const size_t min_capacity, const BufferFlags flags);
+    void reset(const size_t min_capacity, const unsigned int flags);
 
     /**
      * @brief Reset the buffer with the specified headroom, minimum capacity, and flags.
@@ -712,7 +705,7 @@ class ConstBufferType
      * @param min_capacity The minimum capacity of the buffer.
      * @param flags Flags to control the behavior of the reset operation.
      */
-    void reset(const size_t headroom, const size_t min_capacity, const BufferFlags flags);
+    void reset(const size_t headroom, const size_t min_capacity, const unsigned int flags);
 
     /**
      * @brief Append data from another buffer to this buffer.
@@ -741,9 +734,8 @@ class ConstBufferType
      * @brief Called when the reset method needs to expand the buffer size.
      * @param min_capacity The minimum capacity required for the buffer.
      * @param flags Flags to control the behavior of the reset operation.
-     * @todo Look into this odd one-off virtual dispatch + leakage of the flags parameter.
      */
-    virtual void reset_impl(const size_t min_capacity, const BufferFlags flags);
+    virtual void reset_impl(const size_t min_capacity, const unsigned int flags);
 
     /**
      * @brief Derived classes can implement buffer growing semantics by overloading this method.
@@ -870,14 +862,17 @@ class BufferType : public ConstBufferType<T>
 //  class BufferAllocatedType
 //  ===============================================================================================
 
-// Flag constants
-namespace BufAllocFlags {
-constexpr BufferFlags NO_FLAGS(0u);            ///< no flags set
-constexpr BufferFlags CONSTRUCT_ZERO(1u << 0); ///< if enabled, constructors/init will zero allocated space
-constexpr BufferFlags DESTRUCT_ZERO(1u << 1);  ///< if enabled, destructor will zero data before deletion
-constexpr BufferFlags GROW(1u << 2);           ///< if enabled, buffer will grow (otherwise buffer_full exception will be thrown)
-constexpr BufferFlags ARRAY(1u << 3);          ///< if enabled, use as array
-} // namespace BufAllocFlags
+// Allocation and security for the buffer
+struct BufAllocFlags
+{
+    enum
+    {
+        CONSTRUCT_ZERO = (1 << 0), ///< if enabled, constructors/init will zero allocated space
+        DESTRUCT_ZERO = (1 << 1),  ///< if enabled, destructor will zero data before deletion
+        GROW = (1 << 2),           ///< if enabled, buffer will grow (otherwise buffer_full exception will be thrown)
+        ARRAY = (1 << 3),          ///< if enabled, use as array
+    };
+};
 
 template <typename T>
 class BufferAllocatedType : public BufferType<T>
@@ -909,8 +904,7 @@ class BufferAllocatedType : public BufferType<T>
      * @param capacity The initial capacity of the buffer.
      * @param flags The flags to set for the buffer.
      */
-    explicit BufferAllocatedType(const size_t capacity,
-                                 const BufferFlags flags = BufAllocFlags::NO_FLAGS);
+    BufferAllocatedType(const size_t capacity, const unsigned int flags);
 
     /**
      * @brief Constructs a BufferAllocatedType with the specified data, size, and flags.
@@ -918,7 +912,7 @@ class BufferAllocatedType : public BufferType<T>
      * @param size The size of the data to be copied.
      * @param flags The flags to set for the buffer.
      */
-    explicit BufferAllocatedType(const T *data, const size_t size, const BufferFlags flags);
+    BufferAllocatedType(const T *data, const size_t size, const unsigned int flags);
 
     /**
      * @brief Copy constructor.
@@ -933,8 +927,7 @@ class BufferAllocatedType : public BufferType<T>
      * @param flags The flags to set for the new BufferAllocatedType object.
      */
     template <typename T_>
-    BufferAllocatedType(const BufferType<T_> &other,
-                        const BufferFlags flags = BufAllocFlags::NO_FLAGS);
+    BufferAllocatedType(const BufferType<T_> &other, const unsigned int flags);
 
     /**
      * @brief Assignment operator.
@@ -947,7 +940,7 @@ class BufferAllocatedType : public BufferType<T>
      * @param capacity The initial capacity of the buffer.
      * @param flags The flags to set for the buffer.
      */
-    void init(const size_t capacity, const BufferFlags flags = BufAllocFlags::NO_FLAGS);
+    void init(const size_t capacity, const unsigned int flags);
 
     /**
      * @brief Initializes the buffer with the specified data, size, and flags.
@@ -955,7 +948,7 @@ class BufferAllocatedType : public BufferType<T>
      * @param size The size of the data to be copied.
      * @param flags The flags to set for the buffer.
      */
-    void init(const T *data, const size_t size, const BufferFlags flags);
+    void init(const T *data, const size_t size, const unsigned int flags);
 
     /**
      * @brief Reallocates the buffer to the specified new capacity.
@@ -977,7 +970,7 @@ class BufferAllocatedType : public BufferType<T>
      * @param min_capacity The minimum capacity for the buffer.
      * @param flags The flags to set for the buffer.
      */
-    void reset(const size_t min_capacity, const BufferFlags flags = BufAllocFlags::NO_FLAGS);
+    void reset(const size_t min_capacity, const unsigned int flags);
 
     /**
      * @brief Resets the buffer with the specified headroom, minimum capacity, and flags.
@@ -985,9 +978,7 @@ class BufferAllocatedType : public BufferType<T>
      * @param min_capacity The minimum capacity for the buffer.
      * @param flags The flags to set for the buffer.
      */
-    void reset(const size_t headroom,
-               const size_t min_capacity,
-               const BufferFlags flags = BufAllocFlags::NO_FLAGS);
+    void reset(const size_t headroom, const size_t min_capacity, const unsigned int flags);
 
     /**
      * @brief Moves the contents of another BufferAllocatedType object into this object.
@@ -1029,24 +1020,16 @@ class BufferAllocatedType : public BufferType<T>
     void clear();
 
     /**
-        @brief Test if the buffer has the specified flags.
-        @param flags Flags required for true result
-        @return true if all specified flags are set.
-    */
-    bool test_flags(const BufferFlags flags) const noexcept;
-
-    /**
      * @brief Sets the specified flags for the buffer.
      * @param flags The flags to set.
      */
-    void add_flags(const BufferFlags flags);
+    void or_flags(const unsigned int flags);
 
     /**
      * @brief Clears the specified flags for the buffer.
      * @param flags The flags to clear.
-     * @note Clears the corresponding flags by inverting and performing an &= operation
      */
-    void clear_flags(const BufferFlags flags);
+    void and_flags(const unsigned int flags);
 
     /**
      * @brief Destructor.
@@ -1063,14 +1046,14 @@ class BufferAllocatedType : public BufferType<T>
     BufferAllocatedType(const size_t offset,
                         const size_t size,
                         const size_t capacity,
-                        const BufferFlags flags);
+                        const unsigned int flags);
 
     /**
      * @brief Resets the buffer implementation with the specified minimum capacity and flags.
      * @param min_capacity The minimum capacity for the buffer.
      * @param flags The flags to set for the buffer.
      */
-    void reset_impl(const size_t min_capacity, const BufferFlags flags) override;
+    void reset_impl(const size_t min_capacity, const unsigned int flags) override;
 
     /**
      * @brief Resizes the buffer to the specified new capacity.
@@ -1091,7 +1074,7 @@ class BufferAllocatedType : public BufferType<T>
     void free_data();
 
   private:
-    BufferFlags flags_;
+    unsigned int flags_;
 };
 
 //  ===============================================================================================
@@ -1606,16 +1589,14 @@ T *ConstBufferType<T>::prepend_alloc(const size_t request_size)
 }
 
 template <typename T>
-void ConstBufferType<T>::reset(const size_t min_capacity, const BufferFlags flags)
+void ConstBufferType<T>::reset(const size_t min_capacity, const unsigned int flags)
 {
     if (min_capacity > capacity_)
         reset_impl(min_capacity, flags);
 }
 
 template <typename T>
-void ConstBufferType<T>::reset(const size_t headroom,
-                               const size_t min_capacity,
-                               const BufferFlags flags)
+void ConstBufferType<T>::reset(const size_t headroom, const size_t min_capacity, const unsigned int flags)
 {
     reset(min_capacity, flags);
     init_headroom(headroom);
@@ -1629,7 +1610,7 @@ void ConstBufferType<T>::append(const B &other)
 }
 
 template <typename T>
-void ConstBufferType<T>::reset_impl(const size_t min_capacity, const BufferFlags flags)
+void ConstBufferType<T>::reset_impl(const size_t min_capacity, const unsigned int flags)
 {
     OPENVPN_BUFFER_THROW(buffer_no_reset_impl);
 }
@@ -1665,10 +1646,7 @@ ConstBufferType<T>::ConstBufferType(const U *data, const size_t offset, const si
 //  ===============================================================================================
 
 template <typename T>
-BufferAllocatedType<T>::BufferAllocatedType(const size_t offset,
-                                            const size_t size,
-                                            const size_t capacity,
-                                            const BufferFlags flags)
+BufferAllocatedType<T>::BufferAllocatedType(const size_t offset, const size_t size, const size_t capacity, const unsigned int flags)
     : BufferType<T>(capacity ? new T[capacity] : nullptr, offset, size, capacity), flags_(flags)
 {
     if (flags & BufAllocFlags::CONSTRUCT_ZERO)
@@ -1677,24 +1655,18 @@ BufferAllocatedType<T>::BufferAllocatedType(const size_t offset,
 
 template <typename T>
 BufferAllocatedType<T>::BufferAllocatedType()
-    : BufferAllocatedType(0, 0, 0, BufAllocFlags::NO_FLAGS)
+    : BufferAllocatedType(0, 0, 0, 0)
 {
     static_assert(std::is_nothrow_move_constructible_v<BufferAllocatedType>,
                   "class BufferAllocatedType not noexcept move constructable");
 }
 
 template <typename T>
-BufferAllocatedType<T>::BufferAllocatedType(const size_t capacity,
-                                            const BufferFlags flags)
-    : BufferAllocatedType(0,
-                          (flags & BufAllocFlags::ARRAY ? capacity : 0),
-                          capacity,
-                          flags){};
+BufferAllocatedType<T>::BufferAllocatedType(const size_t capacity, const unsigned int flags)
+    : BufferAllocatedType(0, flags & BufAllocFlags::ARRAY ? capacity : 0, capacity, flags){};
 
 template <typename T>
-BufferAllocatedType<T>::BufferAllocatedType(const T *data,
-                                            const size_t size,
-                                            const BufferFlags flags)
+BufferAllocatedType<T>::BufferAllocatedType(const T *data, const size_t size, const unsigned int flags)
     : BufferAllocatedType(0, size, size, flags)
 {
     if (size && data)
@@ -1711,8 +1683,7 @@ BufferAllocatedType<T>::BufferAllocatedType(const BufferAllocatedType &other)
 
 template <typename T>
 template <typename T_>
-BufferAllocatedType<T>::BufferAllocatedType(const BufferType<T_> &other,
-                                            const BufferFlags flags)
+BufferAllocatedType<T>::BufferAllocatedType(const BufferType<T_> &other, const unsigned int flags)
     : BufferAllocatedType(other.offset(), other.size(), other.capacity(), flags)
 {
     static_assert(sizeof(T) == sizeof(T_), "size inconsistency");
@@ -1725,10 +1696,7 @@ void BufferAllocatedType<T>::operator=(const BufferAllocatedType &other)
 {
     if (this != &other)
     {
-        auto tempBuffer = BufferAllocatedType(other.offset(),
-                                              other.size(),
-                                              other.capacity(),
-                                              other.flags_);
+        auto tempBuffer = BufferAllocatedType(other.offset(), other.size(), other.capacity(), other.flags_);
         if (other.size())
             std::memcpy(tempBuffer.data(), other.c_data(), tempBuffer.size() * sizeof(T));
         swap(tempBuffer);
@@ -1736,14 +1704,14 @@ void BufferAllocatedType<T>::operator=(const BufferAllocatedType &other)
 }
 
 template <typename T>
-void BufferAllocatedType<T>::init(const size_t capacity, const BufferFlags flags)
+void BufferAllocatedType<T>::init(const size_t capacity, const unsigned int flags)
 {
     auto tempBuffer = BufferAllocatedType(capacity, flags);
     swap(tempBuffer);
 }
 
 template <typename T>
-void BufferAllocatedType<T>::init(const T *data, const size_t size, const BufferFlags flags)
+void BufferAllocatedType<T>::init(const T *data, const size_t size, const unsigned int flags)
 {
     auto tempBuffer = BufferAllocatedType(data, size, flags);
     swap(tempBuffer);
@@ -1770,16 +1738,14 @@ BufferAllocatedType<T> &BufferAllocatedType<T>::realign(const size_t headroom)
 }
 
 template <typename T>
-void BufferAllocatedType<T>::reset(const size_t min_capacity, const BufferFlags flags)
+void BufferAllocatedType<T>::reset(const size_t min_capacity, const unsigned int flags)
 {
     if (min_capacity > capacity())
         init(min_capacity, flags);
 }
 
 template <typename T>
-void BufferAllocatedType<T>::reset(const size_t headroom,
-                                   const size_t min_capacity,
-                                   const BufferFlags flags)
+void BufferAllocatedType<T>::reset(const size_t headroom, const size_t min_capacity, const unsigned int flags)
 {
     reset(min_capacity, flags);
     init_headroom(headroom);
@@ -1823,26 +1789,20 @@ BufferAllocatedType<T> &BufferAllocatedType<T>::operator=(BufferAllocatedType &&
 template <typename T>
 void BufferAllocatedType<T>::clear()
 {
-    auto tempBuffer = BufferAllocatedType(0, 0, 0, BufAllocFlags::NO_FLAGS);
+    auto tempBuffer = BufferAllocatedType(0, 0, 0, 0);
     swap(tempBuffer);
 }
 
 template <typename T>
-bool BufferAllocatedType<T>::test_flags(const BufferFlags flags) const noexcept
-{
-    return flags_ & flags;
-}
-
-template <typename T>
-void BufferAllocatedType<T>::add_flags(const BufferFlags flags)
+void BufferAllocatedType<T>::or_flags(const unsigned int flags)
 {
     flags_ |= flags;
 }
 
 template <typename T>
-void BufferAllocatedType<T>::clear_flags(const BufferFlags flags)
+void BufferAllocatedType<T>::and_flags(const unsigned int flags)
 {
-    flags_ &= ~flags;
+    flags_ &= flags;
 }
 
 template <typename T>
@@ -1853,7 +1813,7 @@ BufferAllocatedType<T>::~BufferAllocatedType()
 }
 
 template <typename T>
-void BufferAllocatedType<T>::reset_impl(const size_t min_capacity, const BufferFlags flags)
+void BufferAllocatedType<T>::reset_impl(const size_t min_capacity, const unsigned int flags)
 {
     init(min_capacity, flags);
 }
@@ -1905,13 +1865,6 @@ using BufferPtr = RCPtr<BufferAllocatedRc>;
 using BufferAllocatedTS = RcEnable<BufferAllocated, RC<thread_safe_refcount>>;
 using BufferPtrTS = RCPtr<BufferAllocatedTS>;
 
-// ===============================================================================================
-// Deduction guide - needed to deduce converting ctor
-// ===============================================================================================
-
-template <typename T_>
-BufferAllocatedType(const BufferType<T_> &, BufferFlags) -> BufferAllocatedType<unsigned char>;
-
 //  ===============================================================================================
 //  cast BufferType<T> to ConstBufferType<T>
 //  ===============================================================================================
@@ -1926,41 +1879,6 @@ template <typename T>
 inline const ConstBufferType<T> &const_buffer_ref(const BufferType<T> &src)
 {
     return src;
-}
-
-//  ===============================================================================================
-//  Buffer related utilities - consider moving to a separate file
-//  ===============================================================================================
-
-/**
-    @brief Aligns buffer.data() to the required value and returns a pointer to the aligned object.
-    @tparam AlignT Type to align for
-    @param buf The buffer instance holding the possibly misaligned structure
-    @return AlignT* Pointer to now-aligned data in the buffer
-    @note This is only available on a buffer that owns the data.
-*/
-template <typename AlignT, typename T>
-inline AlignT *align_as(BufferAllocatedType<T> &buf) // TODO: Could be implemented noexcept
-{
-    /* The standard requires that alignof(T) is a power of 2, and that any allocation will be
-       aligned to at least alignof(std::max_align_t), so I assume offset zero in a buffer is
-       aligned and therefore there is no need to check for alignment of the buffer itself.
-
-       This means a suitable address exists in the first alignof(std::max_align_t) so we never have
-       to increase the offset at all. This is a simplification that might not hold in all cases,
-       but it is a reasonable assumption for now. Given that, we can just align the buffer by
-       masking out the lower bits of the current data address (computation of align_ptr below)
-       and then realign the buffer to that address if needed. This will preserve as much of the
-       headroom as possible.
-    */
-    auto data_ptr = reinterpret_cast<uintptr_t>(buf.c_data());         // Current data address in integral form
-    auto align_ptr = data_ptr & ~(alignof(AlignT) - 1);                // 'Previous' aligned address
-    auto raw_data_ptr = reinterpret_cast<uintptr_t>(buf.c_data_raw()); // Start of allocated buffer
-
-    if (align_ptr != data_ptr && align_ptr >= raw_data_ptr)
-        buf.realign(align_ptr - raw_data_ptr);
-
-    return reinterpret_cast<AlignT *>(buf.data()); // unsigned char is type accessible by all types
 }
 
 } // namespace openvpn

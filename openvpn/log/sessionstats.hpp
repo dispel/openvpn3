@@ -30,7 +30,7 @@ class SessionStats : public RC<thread_safe_refcount>
     typedef RCPtr<SessionStats> Ptr;
     using inc_callback_t = std::function<void(const count_t value)>;
 
-    enum Stats : unsigned int
+    enum Stats
     {
         // operating stats
         BYTES_IN = 0,    // network bytes in
@@ -69,7 +69,7 @@ class SessionStats : public RC<thread_safe_refcount>
     {
         if (type < N_STATS)
         {
-            stats_[type] = stats_[type] + value;
+            stats_[type] += value;
             if (auto lock = inc_callbacks_[type].lock())
                 std::invoke(*lock, value);
         }
@@ -101,7 +101,6 @@ class SessionStats : public RC<thread_safe_refcount>
             "TUN_PACKETS_OUT",
         };
 
-        static_assert(N_STATS == array_size(names), "stats names array inconsistency");
         if (type < N_STATS)
             return names[type];
         else
@@ -211,14 +210,14 @@ class SessionStats : public RC<thread_safe_refcount>
                 update_last_packet_received(Time::now());
             }
 
-            inc_stat(BYTES_IN, data.transport_bytes_in);
-            inc_stat(BYTES_OUT, data.transport_bytes_out);
-            inc_stat(TUN_BYTES_IN, data.tun_bytes_in);
-            inc_stat(TUN_BYTES_OUT, data.tun_bytes_out);
-            inc_stat(PACKETS_IN, data.transport_pkts_in);
-            inc_stat(PACKETS_OUT, data.transport_pkts_out);
-            inc_stat(TUN_PACKETS_IN, data.tun_pkts_in);
-            inc_stat(TUN_PACKETS_OUT, data.tun_pkts_out);
+            stats_[BYTES_IN] += data.transport_bytes_in;
+            stats_[BYTES_OUT] += data.transport_bytes_out;
+            stats_[TUN_BYTES_IN] += data.tun_bytes_in;
+            stats_[TUN_BYTES_OUT] += data.tun_bytes_out;
+            stats_[PACKETS_IN] += data.transport_pkts_in;
+            stats_[PACKETS_OUT] += data.transport_pkts_out;
+            stats_[TUN_PACKETS_IN] += data.tun_pkts_in;
+            stats_[TUN_PACKETS_OUT] += data.tun_pkts_out;
 
             return true;
         }

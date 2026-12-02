@@ -23,6 +23,7 @@
 #include <openvpn/common/rc.hpp>
 #include <openvpn/common/unicode.hpp>
 #include <openvpn/common/link.hpp>
+#include <openvpn/common/string.hpp>
 #include <openvpn/buffer/bufstream.hpp>
 #include <openvpn/time/asiotimer.hpp>
 #include <openvpn/time/coarsetime.hpp>
@@ -59,27 +60,25 @@ class ServerProto
                 const ProtoConfig &c)
             : io_context(io_context_arg)
         {
-            if (c.tls_crypt_enabled() || c.tls_crypt_v2_enabled())
-                tls_crypt_preval.reset(new ProtoContext::TLSCryptPreValidate(c, true));
-
-            if (c.tls_auth_enabled())
-                tls_auth_preval.reset(new ProtoContext::TLSAuthPreValidate(c, true));
+            if (c.tls_crypt_enabled())
+                preval.reset(new ProtoContext::TLSCryptPreValidate(c, true));
+            else if (c.tls_auth_enabled())
+                preval.reset(new ProtoContext::TLSAuthPreValidate(c, true));
         }
 
         TransportClientInstance::Recv::Ptr new_client_instance() override;
 
         bool validate_initial_packet(const BufferAllocated &net_buf) override
         {
-            if (!tls_auth_preval && !tls_crypt_preval)
+            if (preval)
+            {
+                const bool ret = preval->validate(net_buf);
+                if (!ret)
+                    stats->error(Error::TLS_AUTH_FAIL);
+                return ret;
+            }
+            else
                 return true;
-
-            const bool ret = (tls_auth_preval && tls_auth_preval->validate(net_buf))
-                             || (tls_crypt_preval && tls_crypt_preval->validate(net_buf));
-
-            if (!ret)
-                stats->error(Error::TLS_AUTH_FAIL);
-
-            return ret;
         }
 
         ProtoConfig::Ptr clone_proto_config() const
@@ -96,8 +95,7 @@ class ServerProto
         SessionStats::Ptr stats;
 
       private:
-        ProtoContext::TLSWrapPreValidate::Ptr tls_auth_preval;
-        ProtoContext::TLSWrapPreValidate::Ptr tls_crypt_preval;
+        ProtoContext::TLSWrapPreValidate::Ptr preval;
     };
 
     // This is the main server-side client instance object
@@ -366,7 +364,7 @@ class ServerProto
                 disconnect_type = DT_HALT_RESTART;
                 disconnect_in(Time::Duration::seconds(1));
             }
-            else if (msg.starts_with("ACC,"))
+            else if (string::starts_with(msg, "ACC,"))
             {
                 if (get_management())
                     ManLink::send->app_control(msg);
@@ -405,7 +403,7 @@ class ServerProto
 
             if (proto_context.primary_defined())
             {
-                auto buf = BufferAllocatedRc::Create(64);
+                auto buf = BufferAllocatedRc::Create(64, 0);
                 buf_append_string(*buf, "RELAY");
                 buf->null_terminate();
                 proto_context.control_send(std::move(buf));

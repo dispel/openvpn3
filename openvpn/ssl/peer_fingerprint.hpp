@@ -100,7 +100,9 @@ struct PeerFingerprints
             {
                 // Ignore empty lines and comments in fingerprint blocks
                 std::string trimmed = string::trim_copy(fp);
-                if (trimmed.empty() || trimmed.starts_with("#") || trimmed.starts_with(";"))
+                if (trimmed.empty()
+                    || string::starts_with(trimmed, "#")
+                    || string::starts_with(trimmed, ";"))
                 {
                     continue;
                 }

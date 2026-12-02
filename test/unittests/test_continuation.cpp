@@ -53,20 +53,20 @@ enum PCMode
 static std::string get_csv(Buffer buf, const PCMode pc_mode, const std::string &prefix)
 {
     // verify PUSH_REPLY then remove it
-    if (!buf_to_string(buf).starts_with(prefix + ','))
+    if (!string::starts_with(buf, prefix + ','))
         throw Exception("expected that buffer would begin with " + prefix);
     buf.advance(prefix.length() + 1);
 
     // possibly remove push-continuation options from tail of buffer
     if (pc_mode == PC_1)
     {
-        if (!buf_to_string(buf).ends_with(",push-continuation 1"))
+        if (!string::ends_with(buf, ",push-continuation 1"))
             throw Exception("expected that buffer would end with push-continuation 1");
         buf.set_size(buf.size() - 20);
     }
     else if (pc_mode == PC_2)
     {
-        if (!buf_to_string(buf).ends_with(",push-continuation 2"))
+        if (!string::ends_with(buf, ",push-continuation 2"))
             throw Exception("expected that buffer would end with push-continuation 2");
         buf.set_size(buf.size() - 20);
     }
@@ -149,8 +149,9 @@ static void test_roundtrip(const OptionList &opt_orig, const std::string &prefix
     }
 
     // remove client-side push-continuation directives before comparison
-    std::erase_if(cc, [](const Option &o)
-                  { return o.size() >= 1 && o.ref(0) == "push-continuation"; });
+    cc.erase(std::remove_if(cc.begin(), cc.end(), [](const Option &o)
+                            { return o.size() >= 1 && o.ref(0) == "push-continuation"; }),
+             cc.end());
     require_equal(opt_orig, cc, "TEST_ROUNDTRIP #3");
 
     // defragment back to original form
