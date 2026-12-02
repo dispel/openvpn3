@@ -22,14 +22,22 @@ namespace openvpn {
 // Define an exception object that allows an Error::Type code to be thrown
 class ExceptionCode : public std::exception
 {
+    enum
+    {
+        FATAL_FLAG = 0x80000000
+    };
+
   public:
-    ExceptionCode() = default;
+    ExceptionCode()
+        : code_(0)
+    {
+    }
     ExceptionCode(const Error::Type code)
         : code_(code)
     {
     }
     ExceptionCode(const Error::Type code, const bool fatal)
-        : code_(code), fatal_(fatal)
+        : code_(mkcode(code, fatal))
     {
     }
 
@@ -40,35 +48,42 @@ class ExceptionCode : public std::exception
 
     void set_code(const Error::Type code, const bool fatal)
     {
-        code_ = code;
-        fatal_ = fatal;
+        code_ = mkcode(code, fatal);
     }
 
     Error::Type code() const
     {
-        return code_;
+        return Error::Type(code_ & ~FATAL_FLAG);
     }
     bool fatal() const
     {
-        return fatal_;
+        return (code_ & FATAL_FLAG) != 0;
     }
 
     bool code_defined() const
     {
-        return code_ != Error::SUCCESS;
+        return code_ != 0;
     }
 
-    //! Some errors may justify letting the underlying SSL library send out TLS alerts.
-    bool is_tls_alert() const
+    //! Whether the ciphertext the SSL library left queued, typically an alert, should
+    //! still be sent to the peer after this failure
+    bool flush_pending_ciphertext() const
     {
-        return code() >= Error::TLS_VERSION_MIN && code() <= Error::TLS_ALERT_MISC;
+        return Error::flush_pending_ciphertext(code());
     }
 
     virtual ~ExceptionCode() noexcept = default;
 
   private:
-    Error::Type code_ = Error::SUCCESS;
-    bool fatal_ = false;
+    static unsigned int mkcode(const Error::Type code, const bool fatal)
+    {
+        unsigned int ret = code;
+        if (fatal)
+            ret |= FATAL_FLAG;
+        return ret;
+    }
+
+    unsigned int code_;
 };
 
 class ErrorCode : public ExceptionCode

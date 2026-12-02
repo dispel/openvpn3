@@ -155,7 +155,10 @@ class PacketIDControlSend
 
     std::string str() const
     {
-        return pid_.str() + 'L';
+        std::string ret;
+        ret = pid_.str();
+        ret += 'L';
+        return ret;
     }
 
   private:
@@ -181,7 +184,9 @@ class PacketIDControlReceiveType
     OPENVPN_SIMPLE_EXCEPTION(packet_id_not_initialized);
 
     // TODO: [OVPN3-933] Consider RAII'ifying this code
-    PacketIDControlReceiveType() = default;
+    PacketIDControlReceiveType()
+    {
+    }
 
     void init(const char *name_arg,
               const int unit_arg,

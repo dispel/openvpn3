@@ -92,7 +92,7 @@ class PushContinuationFragment : public std::vector<BufferPtr>
             total_size += e->size();
 
         // allocate return buffer
-        auto ret = BufferAllocatedRc::Create(total_size);
+        auto ret = BufferAllocatedRc::Create(total_size, 0);
         buf_append_string(*ret, prefix);
 
         // terminators
@@ -106,8 +106,7 @@ class PushContinuationFragment : public std::vector<BufferPtr>
         {
             const Buffer &buf = *bv[i];
             const char *pc = (i == size - 1) ? pc1 : pc2;
-            const auto strbuf = buf_to_string(buf);
-            if (strbuf.starts_with(prefix_comma) && strbuf.ends_with(pc))
+            if (string::starts_with(buf, prefix_comma) && string::ends_with(buf, pc))
             {
                 Buffer b = buf;
                 b.advance(prefix.size());  // advance past prefix
@@ -125,7 +124,7 @@ class PushContinuationFragment : public std::vector<BufferPtr>
     void append_new_buffer(const std::string &prefix)
     {
         // include extra byte for null termination
-        auto bp = BufferAllocatedRc::Create(FRAGMENT_SIZE + 1);
+        auto bp = BufferAllocatedRc::Create(FRAGMENT_SIZE + 1, 0);
         buf_append_string(*bp, prefix);
         push_back(std::move(bp));
     }

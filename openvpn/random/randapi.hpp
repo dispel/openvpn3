@@ -16,9 +16,8 @@
 
 #pragma once
 
-#include <cstdint>
-#include <limits>
 #include <string>
+#include <cstdint>
 #include <type_traits>
 
 #include <openvpn/common/size.hpp>

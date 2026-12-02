@@ -396,7 +396,7 @@ class Client : public TransportClient, AsyncResolvableTCP
     {
         if (impl)
         {
-            BufferAllocated buf(cbuf);
+            BufferAllocated buf(cbuf, 0);
             return impl->send(buf);
         }
         else

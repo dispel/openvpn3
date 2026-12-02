@@ -314,15 +314,15 @@ class Protocol
         case NO_SUFFIX:
             break;
         case CLIENT_SUFFIX:
-            if (s.ends_with("-client"))
+            if (string::ends_with(s, "-client"))
                 s = s.substr(0, s.length() - 7);
             break;
         case SERVER_SUFFIX:
-            if (s.ends_with("-server"))
+            if (string::ends_with(s, "-server"))
                 s = s.substr(0, s.length() - 7);
             break;
         }
-        if (s.starts_with("unix")) // unix domain socket
+        if (string::starts_with(s, "unix")) // unix domain socket
         {
             if (s == "unix-stream")
                 ret = UnixStream;

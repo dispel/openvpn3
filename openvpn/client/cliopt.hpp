@@ -236,7 +236,12 @@ class ClientOptions : public RC<thread_unsafe_refcount>
         const unsigned int tun_mtu_max = std::max(parse_tun_mtu_max(opt, TUN_MTU_DEFAULT + 100), tun_mtu);
 
         const MSSCtrlParms mc(opt);
-        frame = frame_init(true, tun_mtu_max, mc.mssfix_ctrl, true);
+        // Reserve the worst-case wrapping overhead when sizing the control
+        // channel ciphertext chunks, so the final packet stays within the
+        // mssfix_ctrl limit (the option minimum of 256 keeps this from
+        // underflowing).  The precise per-mode budget is enforced at
+        // runtime by ProtoContext.
+        frame = frame_init(true, tun_mtu_max, mc.mssfix_ctrl - ProtoContext::MAX_CONTROL_WRAP_OVERHEAD, true);
 
         // TCP queue limit
         tcp_queue_limit = opt.get_num<decltype(tcp_queue_limit)>("tcp-queue-limit", 1, tcp_queue_limit, 1, 65536);
@@ -342,6 +347,8 @@ class ClientOptions : public RC<thread_unsafe_refcount>
 
         // init transport config
         const std::string session_name = load_transport_config();
+        const Option *block = opt.get_ptr("block-outside-dns");
+        [[maybe_unused]] const bool allow = config.clientconf.allowLocalDnsResolvers || (block && block->parameter_exists("allow-loopback"));
 
         // initialize tun/tap
         if (dco)
@@ -359,7 +366,7 @@ class ClientOptions : public RC<thread_unsafe_refcount>
             tunconf.tun_prop.dhcp_search_domains_as_split_domains = config.clientconf.dhcpSearchDomainsAsSplitDomains;
             tunconf.tun_prop.remote_list = remote_list;
             tunconf.stop = config.stop;
-            tunconf.allow_local_dns_resolvers = config.clientconf.allowLocalDnsResolvers;
+            tunconf.allow_local_dns_resolvers = allow;
 #if defined(OPENVPN_PLATFORM_WIN)
             if (config.clientconf.tunPersist)
                 tunconf.tun_persist.reset(new TunWin::DcoTunPersist(true, TunWrapObjRetain::NO_RETAIN_NO_REPLACE, nullptr));
@@ -488,7 +495,7 @@ class ClientOptions : public RC<thread_unsafe_refcount>
                 tunconf->stats = cli_stats;
                 tunconf->stop = config.stop;
                 tunconf->tun_type = config.clientconf.wintun ? TunWin::Wintun : TunWin::TapWindows6;
-                tunconf->allow_local_dns_resolvers = config.clientconf.allowLocalDnsResolvers;
+                tunconf->allow_local_dns_resolvers = allow;
                 if (config.clientconf.tunPersist)
                 {
                     tunconf->tun_persist.reset(new TunWin::TunPersist(true, TunWrapObjRetain::NO_RETAIN, nullptr));
@@ -881,7 +888,7 @@ class ClientOptions : public RC<thread_unsafe_refcount>
       public:
         void add_failed_opt(const Option &o, const std::string &message, bool fatal_arg)
         {
-            if (!options_per_category.contains(message))
+            if (options_per_category.find(message) == options_per_category.end())
             {
                 options_per_category[message] = {};
             }
@@ -968,11 +975,11 @@ class ClientOptions : public RC<thread_unsafe_refcount>
 
         for (const auto &o : opt)
         {
-            if (!o.meta() && settings_ignoreSilently.contains(o.get(0, 0)))
+            if (!o.meta() && settings_ignoreSilently.find(o.get(0, 0)) != settings_ignoreSilently.end())
             {
                 o.touch();
             }
-            if (o.meta() && ignoreMetaOptions.contains(o.get(0, 0)))
+            if (o.meta() && ignoreMetaOptions.find(o.get(0, 0)) != ignoreMetaOptions.end())
             {
                 o.touch();
             }
@@ -1025,7 +1032,7 @@ class ClientOptions : public RC<thread_unsafe_refcount>
     void showUnusedOptionsByList(const OptionList &optlist, std::unordered_set<std::string> option_set, const std::string &message, bool fatal, OptionErrors &errors)
     {
         auto func = [&option_set](const Option &opt)
-        { return !opt.touched() && option_set.contains(opt.get(0, 0)); };
+        { return !opt.touched() && option_set.find(opt.get(0, 0)) != option_set.end(); };
         showOptionsByFunction(optlist, func, message, fatal, errors);
     }
 

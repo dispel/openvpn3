@@ -122,7 +122,7 @@ class ParseClientConfig
                         }
                         else if (arg1 == "PUSH_PEER_INFO")
                             pushPeerInfo_ = true;
-                        else if (arg1.starts_with("UV_") && arg1.length() >= 4 && string::is_word(arg1))
+                        else if (string::starts_with(arg1, "UV_") && arg1.length() >= 4 && string::is_word(arg1))
                         {
                             const std::string value = o.get_optional(2, 256);
                             if (string::is_printable(value))
@@ -549,13 +549,13 @@ class ParseClientConfig
         if (protoConfig->tls_crypt_context)
         {
             os << "<tls-crypt>" << std::endl
-               << protoConfig->tls_crypt_key.render() << "</tls-crypt>"
+               << protoConfig->tls_key.render() << "</tls-crypt>"
                << std::endl;
         }
         else if (protoConfig->tls_auth_context)
         {
             os << "<tls-auth>" << std::endl
-               << protoConfig->tls_auth_key.render() << "</tls-auth>"
+               << protoConfig->tls_key.render() << "</tls-auth>"
                << std::endl;
             os << "key_direction " << protoConfig->key_direction << std::endl;
         }
