@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.13...3.28)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -131,10 +131,6 @@ function(add_corelibrary_dependencies target)
     find_package(lz4 REQUIRED)
     target_link_libraries(${target} lz4::lz4)
 
-    # fmtlib
-    find_package(fmt REQUIRED)
-    target_link_libraries(${target} fmt::fmt)
-
     add_ssl_library(${target})
 
     if (APPLE)
@@ -156,7 +152,6 @@ function(add_corelibrary_dependencies target)
             target_compile_options(${target} PRIVATE /WX)
         else ()
             target_compile_options(${target} PRIVATE -Werror)
-            target_link_options(${target} PRIVATE -Werror)
         endif ()
     endif ()
 
@@ -172,14 +167,10 @@ function(add_corelibrary_dependencies target)
         if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
             # disable noisy warnings
             target_compile_options(${target} PRIVATE -Wno-maybe-uninitialized)
-            # https://gcc.gnu.org/bugzilla/show_bug.cgi?id=105329
-            if (CMAKE_CXX_COMPILER_VERSION MATCHES "^12")
-                target_compile_options(${target} PRIVATE -Wno-restrict)
-            endif()
         endif()
         if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
             # display all warnings
-            target_compile_options(${target} PRIVATE -ferror-limit=0)
+            target_compile_options(${target} PRIVATE -ferror-limit=0 -Wno-enum-enum-conversion)
         endif()
     endif()
 endfunction()
@@ -200,10 +191,4 @@ function (add_json_library target)
     target_link_libraries(${target} PkgConfig::JSONCPP)
     target_compile_definitions(${target} PRIVATE -DHAVE_JSONCPP)
   endif ()
-endfunction ()
-
-function (add_libcap target)
-    find_package(PkgConfig REQUIRED)
-    pkg_search_module(Libcap REQUIRED IMPORTED_TARGET libcap)
-    target_link_libraries(${target} PkgConfig::Libcap)
 endfunction ()

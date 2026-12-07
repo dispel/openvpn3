@@ -323,7 +323,7 @@ class Receiver
         if (!buf.allocated())
         {
             buf = std::move(inbuf);
-            buf.add_flags(BufAllocFlags::GROW);
+            buf.or_flags(BufAllocFlags::GROW);
         }
         else
             buf.append(inbuf);

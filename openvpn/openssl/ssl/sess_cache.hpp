@@ -158,8 +158,11 @@ class OpenSSLSessionCache : public RC<thread_unsafe_refcount>
     }
 
   private:
-    using SessionSet = std::set<Session>;
-    using Map = std::map<std::string, SessionSet>;
+    struct SessionSet : public std::set<Session>
+    {
+    };
+
+    typedef std::map<std::string, SessionSet> Map;
 
     void remove_session(Map::iterator mi, SessionSet &ss, SessionSet::iterator ssi)
     {

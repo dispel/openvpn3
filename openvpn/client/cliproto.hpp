@@ -735,7 +735,7 @@ class Session : ProtoContextCallbackInterface,
         if (msg.length() >= 13)
             reason = string::trim_left_copy(std::string(msg, 12));
 
-        if (reason.starts_with("TEMP"))
+        if (string::starts_with(reason, "TEMP"))
         {
             log_reason = "AUTH_FAILED_TEMP:" + parse_auth_failed_temp(std::string(reason, 4));
         }
@@ -810,7 +810,7 @@ class Session : ProtoContextCallbackInterface,
 
             unsigned int timeout = 0;
 
-            if (msg.starts_with("AUTH_PENDING,"))
+            if (string::starts_with(msg, "AUTH_PENDING,"))
             {
                 key_words = msg.substr(strlen("AUTH_PENDING,"));
                 auto opts = OptionList::parse_from_csv_static(key_words, nullptr);
@@ -875,7 +875,7 @@ class Session : ProtoContextCallbackInterface,
         else
             info_msg = msg.substr(std::string_view{"INFO,"}.length());
 
-        if (info_msg.starts_with("ACC:"))
+        if (string::starts_with(info_msg, "ACC:"))
         {
             // We want this to be parsed exactly like the custom-control option.
             // That means we replace ACC: with custom-control for the parser.
@@ -886,7 +886,7 @@ class Session : ProtoContextCallbackInterface,
         }
         else
         {
-            if ((info_msg.starts_with("WEB_AUTH:") || info_msg.starts_with("CR_TEXT:")) && creds)
+            if ((string::starts_with(info_msg, "WEB_AUTH:") || string::starts_with(info_msg, "CR_TEXT:")) && creds)
             {
                 creds->set_need_user_interaction();
             }
@@ -944,11 +944,11 @@ class Session : ProtoContextCallbackInterface,
 
         // OPENVPN_LOG("SERVER: " << sanitize_control_message(msg));
 
-        if (msg.starts_with("PUSH_REPLY,"))
+        if (string::starts_with(msg, "PUSH_REPLY,"))
         {
             recv_push_reply(msg);
         }
-        else if (msg.starts_with("AUTH_FAILED"))
+        else if (string::starts_with(msg, "AUTH_FAILED"))
         {
             recv_auth_failed(msg);
         }
@@ -956,15 +956,15 @@ class Session : ProtoContextCallbackInterface,
         {
             recv_halt_restart(msg);
         }
-        else if (info && msg.starts_with("INFO,"))
+        else if (info && string::starts_with(msg, "INFO,"))
         {
             recv_info(msg, false);
         }
-        else if (info && msg.starts_with("INFO_PRE,"))
+        else if (info && string::starts_with(msg, "INFO_PRE,"))
         {
             recv_info(msg, true);
         }
-        else if (msg == "AUTH_PENDING" || msg.starts_with("AUTH_PENDING,"))
+        else if (msg == "AUTH_PENDING" || string::starts_with(msg, "AUTH_PENDING,"))
         {
             recv_auth_pending(msg);
         }
@@ -972,11 +972,11 @@ class Session : ProtoContextCallbackInterface,
         {
             recv_relay();
         }
-        else if (msg.starts_with("ACC,"))
+        else if (string::starts_with(msg, "ACC,"))
         {
             recv_custom_control_message(msg);
         }
-        else if (msg.starts_with("PUSH_UPDATE,"))
+        else if (string::starts_with(msg, "PUSH_UPDATE,"))
         {
             recv_push_update(msg);
         }
@@ -1137,6 +1137,7 @@ class Session : ProtoContextCallbackInterface,
 
                 // send the Connected event
                 cli_events->add_event(connected_);
+                connected_event_emitted_ = true;
 
                 // send an event for custom app control if present
                 notify_client_acc_protocols();
@@ -1207,6 +1208,18 @@ class Session : ProtoContextCallbackInterface,
         }
         ev->tun_name = tun->tun_name();
         connected_ = std::move(ev);
+
+        // On the initial connection the Connected event is emitted by
+        // recv_push_reply(), once the data channel and the remaining
+        // post-connect setup have been initialized, so we must not emit it
+        // here. When the tun is re-established after a PUSH_UPDATE, however,
+        // apply_push_update() runs tun_start() (and therefore this callback)
+        // asynchronously, after recv_push_update() has already returned -- so
+        // nobody else would emit the refreshed Connected event. Do it here to
+        // signal that the tun is operational again, otherwise the controller
+        // is left waiting in the IP-assignment state forever.
+        if (connected_event_emitted_)
+            cli_events->add_event(connected_);
     }
 
     void tun_error(const Error::Type fatal_err, const std::string &err_text) override
@@ -1678,6 +1691,13 @@ class Session : ProtoContextCallbackInterface,
     ClientEvent::Queue::Ptr cli_events;
 
     ClientEvent::Connected::Ptr connected_;
+
+    // True once the Connected event has been emitted for this session (by
+    // recv_push_reply()). It tells tun_connected() that any later tun
+    // re-establishment -- e.g. triggered by a PUSH_UPDATE -- must re-emit the
+    // Connected event itself, because recv_push_update() drives the tun setup
+    // asynchronously and does not emit it.
+    bool connected_event_emitted_ = false;
 
     bool echo;
     bool info;

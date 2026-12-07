@@ -11,9 +11,8 @@
 
 #pragma once
 
-#include <chrono>
-#include <cstdint> // for std::uint32_t, uint64_t
 #include <limits>
+#include <cstdint> // for std::uint32_t, uint64_t
 
 #include <openvpn/common/platform.hpp>
 #include <openvpn/common/exception.hpp>

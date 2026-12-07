@@ -1,0 +1,23 @@
+#!/bin/bash
+
+#    OpenVPN -- An application to securely tunnel IP networks
+#               over a single port, with support for SSL/TLS-based
+#               session authentication and key exchange,
+#               packet encryption, packet authentication, and
+#               packet compression.
+#
+#    Copyright (C) 2018- OpenVPN Inc.
+#
+#    SPDX-License-Identifier: MPL-2.0 OR AGPL-3.0-only WITH openvpn3-openssl-exception
+
+set -eu
+
+# ensure this script works even when core is used as submodule, by setting
+# O3/core/.git as git folder
+export GIT_DIR=$(dirname $0)/../.git
+
+MAJOR=3
+BRANCH="$(git rev-parse --symbolic-full-name HEAD | cut -d/ -f3- | tr / _)"
+COMMIT_ID="$(git rev-list HEAD -1 --abbrev-commit)"
+
+echo "$MAJOR.git:$BRANCH:$COMMIT_ID"

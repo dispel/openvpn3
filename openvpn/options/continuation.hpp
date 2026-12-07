@@ -169,20 +169,20 @@ class OptionListContinuation : public OptionList
             std::string &name = it->ref(0);
 
             // option prefixed with "-" should be removed
-            bool remove = name.starts_with("-");
+            bool remove = string::starts_with(name, "-");
             if (remove)
             {
                 name.erase(name.begin());
             }
 
             // option prefixed with "?" is considered "optional"
-            bool optional = name.starts_with("?");
+            bool optional = string::starts_with(name, "?");
             if (optional)
             {
                 name.erase(name.begin());
             }
 
-            if (!updatable_options.contains(name))
+            if (updatable_options.find(name) == updatable_options.end())
             {
                 if (optional)
                 {
@@ -203,7 +203,7 @@ class OptionListContinuation : public OptionList
             else
             {
                 // if upcoming updated option is not in update list, it should be removed from current options
-                if (!update_list.contains(name))
+                if (update_list.find(name) == update_list.end())
                 {
                     opts_to_remove.insert(name);
                 }
@@ -213,10 +213,11 @@ class OptionListContinuation : public OptionList
         }
         opts.update_map();
 
-        erase_if(*this, [&opts_to_remove](const Option &o)
-                 {
+        erase(std::remove_if(begin(), end(), [&opts_to_remove](const Option &o)
+                             {
             const std::string &name = o.ref(0);
-            return opts_to_remove.contains(name); });
+            return opts_to_remove.find(name) != opts_to_remove.end(); }),
+              end());
 
         // we need to remove only original options, not the ones from ongoing PUSH_UPDATE
         // make sure that options are considered for removal only once
